@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kolęda – zebrane datki</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#17533a">
+<style>
+:root{color-scheme:light dark;--bg:#eef5f1;--card:#fff;--ink:#14291f;--line:#c9a84c;--accent:#a5162b;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0c2119;--card:#153328;--ink:#f2f7f4;--line:#a88d3f;--accent:#ff8a93;--on:#2a0509}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}
+h1{font:700 1.7rem Georgia,serif;margin:8px 0 16px;border-bottom:3px double var(--accent);padding-bottom:8px}
+label{display:block;font-size:.9rem;margin-bottom:10px}
+input{display:block;width:100%;padding:11px;margin-top:4px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;padding:11px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--on);cursor:pointer}
+button.alt{background:transparent;color:var(--accent)}
+table{width:100%;border-collapse:collapse;margin:20px 0;background:var(--card)}
+th,td{border:1px solid var(--line);padding:8px;text-align:left}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tfoot{font-weight:700}
+td button{padding:2px 10px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+#msg{min-height:1.4em;margin:6px 0 0}
+#found{min-height:1.4em;margin:0 0 12px;font-weight:700}
+@media screen{
+ body{background-image:radial-gradient(circle,rgba(201,168,76,.35) 2px,transparent 3px),radial-gradient(circle,rgba(127,170,150,.35) 3px,transparent 4px);background-size:90px 90px,140px 140px;background-position:0 0,40px 60px}
+ h1{background:#17533a;color:#fff;text-align:center;border:0;border-bottom:6px solid #c9a84c;border-radius:12px;padding:16px 10px}
+ h1::before{content:"🎄 ⭐ 🎄";display:block}
+ form{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:14px}
+ thead th{background:#17533a;color:#fff}
+}
+.search label{font-size:1.4rem;font-weight:700}
+.search input{font-size:2rem;padding:18px;border:3px solid var(--accent);border-radius:12px}
+#found{font-size:1.4rem}
+@media screen{
+ body{line-height:1.6}
+ main{padding:24px 18px 48px}
+ h1{margin:0 0 32px;padding:24px 14px}
+ .search{margin-bottom:32px}
+ label{margin-bottom:22px}
+ input{margin-top:10px;padding:15px}
+ .row{gap:18px}
+ form{padding:22px 18px}
+ button{padding:15px 22px}
+ table{margin:32px 0}
+ th,td{padding:14px 10px}
+ td button{padding:6px 14px}
+ .actions{gap:18px}
+ .actions button{flex:1 1 100%}
+}
+@media print{
+ :root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--line:#777;--accent:#000}
+ form,.search,.actions,.del,#msg{display:none}
+ main{max-width:none;padding:0}
+ tfoot{display:table-row-group}
+ tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Kolęda – zebrane datki</h1>
+<div class="search">
+ <label>Szukaj numeru domu<input id="q" autocomplete="off" placeholder="np. 258"></label>
+ <p id="found" role="status"></p>
+</div>
+<form id="f">
+ <label>Ulica / miejscowość i data (nagłówek wydruku)<input id="title" placeholder="np. ul. Polna, 29.12.2026"></label>
+ <div class="row">
+  <label>Numer domu<input id="house" required autocomplete="off"></label>
+  <label>Kwota (zł)<input id="amount" required inputmode="decimal" autocomplete="off"></label>
+ </div>
+ <button>Dodaj</button>
+ <p id="msg" role="status"></p>
+</form>
+<table>
+ <thead><tr><th>Numer domu</th><th class="num">Kwota</th><th class="del">Usuń</th></tr></thead>
+ <tbody id="list"></tbody>
+ <tfoot><tr><td id="count"></td><td class="num" id="sum"></td><td class="del"></td></tr></tfoot>
+</table>
+<div class="actions">
+ <button type="button" id="print">Drukuj</button>
+ <button type="button" class="alt" id="export">Zapisz do pliku</button>
+ <button type="button" class="alt" id="open">Otwórz zapis</button>
+ <input type="file" id="file" accept=".json,application/json" hidden>
+ <button type="button" class="alt" id="clear">Wyczyść wszystko</button>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let rows=[],armed=false;
+try{const s=JSON.parse(localStorage.getItem('koleda'));if(s){rows=s.rows||[];$('title').value=s.title||''}}catch(e){}
+const zl=g=>(g/100).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2})+' zł';
+function save(){try{localStorage.setItem('koleda',JSON.stringify({rows,title:$('title').value}))}catch(e){}}
+function render(){
+ rows.sort((a,b)=>a.house.localeCompare(b.house,'pl',{numeric:true}));
+ $('list').replaceChildren(...rows.map((r,i)=>{
+  const tr=document.createElement('tr');
+  [r.house,zl(r.g),''].forEach((t,n)=>{const td=tr.insertCell();td.textContent=t;if(n==1)td.className='num'});
+  const b=document.createElement('button');
+  b.type='button';b.className='alt';b.textContent='×';b.ariaLabel='Usuń dom '+r.house;
+  b.onclick=()=>{rows.splice(i,1);save();render();$('msg').textContent='Usunięto dom '+r.house+' ('+zl(r.g)+').'};
+  tr.cells[2].className='del';tr.cells[2].append(b);
+  return tr;
+ }));
+ $('count').textContent='Razem (wpisów: '+rows.length+')';
+ $('sum').textContent=zl(rows.reduce((s,r)=>s+r.g,0));
+ find();
+}
+function find(){
+ const q=$('q').value.trim().toLowerCase();
+ const hit=rows.filter(r=>r.house.toLowerCase()==q);
+ $('found').textContent=!q?'':hit.length?'✅ Tak, byliśmy pod numerem '+hit[0].house+': '+hit.map(r=>zl(r.g)).join(', '):'❌ Brak wpisu dla numeru '+$('q').value.trim();
+}
+$('f').onsubmit=e=>{
+ e.preventDefault();
+ const house=$('house').value.trim();
+ const v=$('amount').value.replace(/\s|zł/g,'').replace(',','.');
+ if(!house||!/^\d+(\.\d{1,2})?$/.test(v)){$('msg').textContent='Wpisz numer domu i kwotę, np. 50 albo 50,50.';return}
+ const again=rows.some(r=>r.house.toLowerCase()==house.toLowerCase());
+ rows.push({house,g:Math.round(v*100)});
+ save();render();
+ $('msg').textContent='Dodano dom '+house+(again?'. Uwaga: ten numer jest już drugi raz.':'.');
+ $('house').value=$('amount').value='';
+ $('house').focus();
+};
+$('title').oninput=save;
+$('print').onclick=()=>{
+ const t=$('title').value.trim();
+ document.querySelector('h1').textContent='Kolęda – '+(t||'zebrane datki');
+ window.print();
+};
+$('clear').onclick=()=>{
+ if(!armed){armed=true;$('clear').textContent='Na pewno? Kliknij jeszcze raz';setTimeout(()=>{armed=false;$('clear').textContent='Wyczyść wszystko'},4000);return}
+ rows=[];armed=false;$('title').value='';$('clear').textContent='Wyczyść wszystko';save();render();
+};
+$('q').oninput=find;
+$('export').onclick=()=>{
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({title:$('title').value,rows})],{type:'application/json'}));
+ const d=new Date();
+ a.download='koleda-'+d.toLocaleDateString('sv')+'.json';
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ const f=$('file').files[0];
+ if(!f)return;
+ try{
+  const d=JSON.parse(await f.text());
+  if(!d.rows.every(r=>typeof r.house=='string'&&Number.isInteger(r.g)))throw 0;
+  const key=r=>JSON.stringify([r.house.toLowerCase(),r.g]),have={};
+  rows.forEach(r=>have[key(r)]=(have[key(r)]||0)+1);
+  const add=d.rows.filter(r=>have[key(r)]?!have[key(r)]--:true);
+  rows.push(...add);
+  if(!$('title').value)$('title').value=d.title||'';
+  save();render();
+  $('msg').textContent='Otwarto zapis, dodano wpisów: '+add.length+'.';
+ }catch(e){$('msg').textContent='Tego pliku nie da się otworzyć. Wybierz plik koleda-….json.'}
+ $('file').value='';
+};
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
